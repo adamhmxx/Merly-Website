@@ -663,7 +663,7 @@ function startPhys(keep) {
   if (!W || !H) return;
   const { Engine, Runner, Bodies, Body, Composite, Constraint, Events, Sleeping, Vector } = Matter;
   // More solver iterations and sleeping keep resting stacks still instead of jittering
-  const engine = Engine.create({ enableSleeping: true, positionIterations: 10, velocityIterations: 8 });
+  const engine = Engine.create({ enableSleeping: true, positionIterations: 10, velocityIterations: 8, constraintIterations: 4 });
   const wall = 400;   // thick walls so fast throws cannot tunnel through
   // The ceiling is not the top edge of the chip box: chips can be thrown up over the page, as far as the top of the
   // screen when the page is scrolled to the bottom (or the top of the page, if that is closer)
@@ -716,8 +716,10 @@ function startPhys(keep) {
     // The pull point stays within a short reach of the chip (the solver runs several passes a step), so a far-away pointer drags it along firmly
     // instead of yanking it through whatever is in the way
     if (drag) {
-      const p = drag.it.b.position, dx = drag.target.x - p.x, dy = drag.target.y - p.y, d = Math.hypot(dx, dy), k = d > 40 ? 40 / d : 1;
-      drag.c.pointA = { x: p.x + dx * k, y: p.y + dy * k };
+      // measured from the point that is held (not the chip's centre), so a chip held by its end stays under the pointer
+      const b = drag.it.b, gx = b.position.x + drag.c.pointB.x, gy = b.position.y + drag.c.pointB.y;
+      const t = drag.target, dx = t.x - gx, dy = t.y - gy, d = Math.hypot(dx, dy), k = d > 40 ? 40 / d : 1;
+      drag.c.pointA = { x: gx + dx * k, y: gy + dy * k };
     }
     items.forEach(it => {
       const { b, w, h } = it;
@@ -759,7 +761,7 @@ function startPhys(keep) {
     phys.wake();
     const pt = toLocal(e);
     Sleeping.set(it.b, false);
-    const c = Constraint.create({ pointA: pt, bodyB: it.b, pointB: Vector.sub(pt, it.b.position), stiffness: 0.2, damping: 0.1, length: 0 });
+    const c = Constraint.create({ pointA: pt, bodyB: it.b, pointB: Vector.sub(pt, it.b.position), stiffness: 0.5, damping: 0.12, length: 0 });
     Composite.add(engine.world, c);
     drag = { c, it, id: e.pointerId, target: pt };
     it.el.classList.add("dragging");
@@ -785,7 +787,11 @@ function startPhys(keep) {
         if (Math.hypot(dx, dy) > 8) { const h = hold; dropHold(); if (Math.abs(dx) > Math.abs(dy)) grab(h.it, e); }
         return;
       }
-      if (drag && drag.id === e.pointerId) { drag.target = toLocal(e); Sleeping.set(it.b, false); }
+      if (drag && drag.id === e.pointerId) {
+        const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];   // the newest sample, not the frame-old one
+        drag.target = toLocal(evs.length ? evs[evs.length - 1] : e);
+        Sleeping.set(it.b, false);
+      }
     }, on);
     // once a chip is held, the finger moves the chip, not the page
     it.el.addEventListener("touchmove", e => { if (drag && drag.it === it) e.preventDefault(); }, { passive: false, signal: abort.signal });
@@ -1131,12 +1137,14 @@ const CLAY = {
   const defs = $("#clay-defs");
   const lightCv = $(".clay-light"), lctx = lightCv.getContext("2d");
   const mapCv = document.createElement("canvas"), mctx = mapCv.getContext("2d");
-  const BLOCKS = ".lang, .intro, .social, .cv h2, .card, #chips";   // not the photo: photos never bend
+  const BLOCKS = ".intro, .cv h2, .card";   // not the photo (photos never bend), nor anything clickable
+  // Anything you can click, toggle or drag stays clear of the clay
+  const CLICKABLE = "a, button, [role=switch], .chip, input, select, textarea, summary, label";
   const C = CLAY.cell, R = CLAY.radius / C, REACH = R * 1.5;
   const HOLD = CLAY.hold * 1000, FADE = CLAY.fade * 1000, LIFE = HOLD + FADE;
   const la = CLAY.light * Math.PI / 180, LX = Math.cos(la), LY = Math.sin(la), GAIN = R * 0.55;
 
-  let W = 0, H = 0, g, gT, r, rT, hh, tmp, b, mapImg, lightImg;
+  let W = 0, H = 0, g, gT, r, rT, hh, tmp, b, mask, mapImg, lightImg;
   let x0 = 1, x1 = 0, y0 = 1, y1 = 0, drawn = null;           // live cells (inclusive), and the pixels drawn last frame
   let px = null, py = null, tx = null, ty = null, inside = false, pressing = false;
   let blend = 1;   // how much of the bent picture shows (1 = all), eased to 0 in the last moments of settling
@@ -1146,7 +1154,7 @@ const CLAY = {
     W = Math.ceil(innerWidth / C) + 2; H = Math.ceil(innerHeight / C) + 2;
     const n = W * H;
     g = new Float32Array(n); gT = new Float64Array(n); r = new Float32Array(n); rT = new Float64Array(n);
-    hh = new Float32Array(n); tmp = new Float32Array(n); b = new Float32Array(n);
+    hh = new Float32Array(n); tmp = new Float32Array(n); b = new Float32Array(n); mask = new Float32Array(n);
     mapCv.width = lightCv.width = W; mapCv.height = lightCv.height = H;
     mapImg = mctx.createImageData(W, H); lightImg = lctx.createImageData(W, H);
     for (let p = 0; p < n * 4; p += 4) { mapImg.data[p] = mapImg.data[p + 1] = mapImg.data[p + 2] = 128; mapImg.data[p + 3] = 255; }
@@ -1208,6 +1216,27 @@ const CLAY = {
     if (y0 > y1) x1 = x0 - 1;
   }
 
+  // Cells covered by a clickable element (1 inside, fading to 0 over about 12px around it)
+  function maskOut(i0, i1, j0, j1) {
+    for (let j = j0; j <= j1; j++) mask.fill(0, j * W + i0, j * W + i1 + 1);
+    const L = i0 * C - C, R2 = (i1 + 1) * C - C, T = j0 * C - C, B = (j1 + 1) * C - C;   // area in screen px
+    for (const el of document.querySelectorAll(CLICKABLE)) {
+      const q = el.getBoundingClientRect();
+      if (!q.width || q.right < L - 12 || q.left > R2 + 12 || q.bottom < T - 12 || q.top > B + 12) continue;
+      const rad = Math.min(q.width, q.height) / 2 * (el.matches(".chip, .switch, .social a") ? 1 : 0.3);   // pills and round buttons
+      for (let j = j0; j <= j1; j++) {
+        const y = (j - 1) * C + C / 2;
+        for (let i = i0; i <= i1; i++) {
+          const x = (i - 1) * C + C / 2;
+          const dx = Math.max(q.left + rad - x, 0, x - (q.right - rad)), dy = Math.max(q.top + rad - y, 0, y - (q.bottom - rad));
+          const d = Math.hypot(dx, dy) - rad;
+          const m = d <= 0 ? 1 : d >= 12 ? 0 : 1 - d / 12;
+          const k = j * W + i;
+          if (m > mask[k]) mask[k] = m;
+        }
+      }
+    }
+  }
   // One pooled SVG filter per bent block; every block reads the same screen-sized map at its own offset
   const pool = [], used = new Map();
   function makeFilter(n) {
@@ -1279,7 +1308,7 @@ const CLAY = {
     }
 
     // 2. surface height = rim - groove, as it is now; shrink the live box to what is left
-    let has = false, changed = rows !== 0 || moving;
+    let has = false, changed = rows !== 0 || moving || (phys && phys.running);   // chips can move under a fading groove
     if (!empty()) {
       let nx0 = W, nx1 = -1, ny0 = H, ny1 = -1, peak = 0;
       for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
@@ -1316,6 +1345,7 @@ const CLAY = {
       for (let j = ry0; j <= ry1; j++) for (let i = rx0 + 1; i < rx1; i++) { const k = j * W + i; tmp[k] = (b[k - 1] + 2 * b[k] + b[k + 1]) * 0.25; }
       for (let j = ry0 + 1; j < ry1; j++) for (let i = rx0 + 1; i < rx1; i++) { const k = j * W + i; b[k] = (tmp[k - W] + 2 * tmp[k] + tmp[k + W]) * 0.25; }
       const md = mapImg.data, ld = lightImg.data, sh = CLAY.shadow, hl = CLAY.highlight;
+      maskOut(rx0, rx1, ry0, ry1);
       for (let j = ry0; j <= ry1; j++) for (let i = rx0; i <= rx1; i++) {
         const k = j * W + i, p = k * 4;
         const inner = has && i > rx0 && i < rx1 && j > ry0 && j < ry1;
@@ -1323,7 +1353,9 @@ const CLAY = {
         md[p] = 128 + 127 * gx / Math.sqrt(1 + gx * gx);
         md[p + 1] = 128 + 127 * gy / Math.sqrt(1 + gy * gy);
         const facing = -(gx * LX + gy * LY);                 // + faces the light, - faces away
-        const net = inner ? Math.max(0, facing) * hl - Math.max(0, -facing) * sh * 0.8 + Math.min(0, b[k]) * 0.25 * sh : 0;
+        const keepK = 1 - mask[k];
+        if (keepK < 1) { md[p] = 128 + (md[p] - 128) * keepK; md[p + 1] = 128 + (md[p + 1] - 128) * keepK; }
+        const net = (inner ? Math.max(0, facing) * hl - Math.max(0, -facing) * sh * 0.8 + Math.min(0, b[k]) * 0.25 * sh : 0) * keepK;
         if (net >= 0) { ld[p] = 255; ld[p + 1] = 250; ld[p + 2] = 240; ld[p + 3] = Math.min(150, net * 210); }
         else { ld[p] = 62; ld[p + 1] = 34; ld[p + 2] = 20; ld[p + 3] = Math.min(110, -net * 160); }
       }
@@ -1351,6 +1383,8 @@ const CLAY = {
   const leave = () => { inside = false; pressing = false; px = null; kick(); };
   document.addEventListener("pointermove", e => {
     if (e.pointerType !== "mouse") return;
+    // over anything clickable the fingertip lifts, and the groove eases away by itself
+    if (e.target.closest && e.target.closest(CLICKABLE)) { if (inside) { inside = false; px = null; kick(); } return; }
     if (!inside) px = null;
     inside = true; tx = e.clientX; ty = e.clientY; kick();
   }, { passive: true });
