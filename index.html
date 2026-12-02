@@ -392,6 +392,8 @@
   .polaroid.trail .polaroid-in { padding: 8px 8px 26px; border-radius: 14px; }
   /* leaves the way it arrived, reversed: shrinks and tilts away, no fade */
   .polaroid.trail.out .polaroid-in { opacity: 1; transform: rotate(calc(var(--r) - 14deg)) scale(0); transition: transform .22s ease-in; }
+  /* a photo from another card is removed at once, so only the card under the cursor ever shows photos */
+  .polaroid.cut .polaroid-in { transition: none !important; }
   .polaroid img {
     display: block;
     width: 100%;
@@ -902,7 +904,8 @@ function trailSpawn(x, y) {
   }
   const p = trail.pool[trail.n = (trail.n + 1) % TRAIL_N];
   clearTimeout(p.t);
-  p.el.classList.remove("show", "out");
+  p.el.classList.remove("show", "out", "cut");
+  p.card = trail.card;
   p.img.src = trail.photos[trail.idx = (trail.idx + 1) % trail.photos.length];
   if (!trail.h) trail.h = p.el.offsetHeight || 168;
   const px = Math.max(12, Math.min(innerWidth - trail.w - 12, x - trail.w / 2 + (Math.random() - .5) * 28));
@@ -923,10 +926,25 @@ function trailMove(x, y, c, photos) {
   }
   if (Math.hypot(x - trail.lx, y - trail.ly) >= TRAIL_GAP && performance.now() - trail.t0 >= TRAIL_EVERY) trailSpawn(x, y);
 }
+/* Only the card most recently hovered may show photos: everything still on screen from any other card goes at once */
+let lastPhotoCard = null;
+function cutOthers(c, photos) {
+  trail.pool.forEach(p => {
+    if (p.card === c || !p.el.classList.contains("show")) return;
+    clearTimeout(p.t); p.card = null;
+    p.el.classList.add("cut"); p.el.classList.remove("show", "out");
+  });
+  // the single polaroid is reused by the next single-photo card, so it only has to go when a multi-photo card takes over
+  if (photos.length > 1) {
+    pol.classList.add("cut"); pol.classList.remove("show"); polCard = null;
+    void pol.offsetWidth; pol.classList.remove("cut");
+  }
+}
 function updateAt(x, y, target) {
   const c = target && target.closest ? target.closest(".card[data-photos]") : null;
   if (!c) { if (polCard) hidePolaroid(); trail.card = null; return; }
   const photos = c._photos || (c._photos = photosOf(c));
+  if (c !== lastPhotoCard) { cutOthers(c, photos); lastPhotoCard = c; }
   if (photos.length > 1) {
     if (polCard) { pol.classList.remove("show"); polCard = null; }
     trailMove(x, y, c, photos); return;
