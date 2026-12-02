@@ -1,5 +1,5 @@
 /* Shared helpers for the CMS functions.
-   The website lives in one file, index.html, with its content as JSON inside it.
+   The website's content is a JSON block inside index.html (its styles and scripts are in /css and /js).
    The CMS edits that JSON through the GitHub API (so every save is a normal git commit
    and Vercel redeploys on its own). The GitHub token only ever exists here, on the server. */
 const crypto = require("crypto");
