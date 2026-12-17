@@ -41,7 +41,7 @@ function card(c) {
   return `<li class="card${photos.length ? " has-stack" : ""}" data-photos="${esc(JSON.stringify(photos))}">
     ${icon}
     <div class="card-body">
-      <div class="card-head"><h3>${esc(L(c.title))}</h3><span class="org">${esc(L(c.org))}</span></div>
+      <div class="card-head"><span class="year-m">${esc(c.year)}</span><h3>${esc(L(c.title))}</h3><span class="org">${esc(L(c.org))}</span></div>
       <p class="desc">${esc(L(c.desc))}</p>${stack}
     </div>
     <span class="year">${esc(c.year)}</span>

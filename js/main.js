@@ -12,8 +12,8 @@ $("#email-btn").addEventListener("click", e => {
   e.preventDefault();
   const email = ((window.cmsDraft || STATE).links || {}).email || "";
   if (!email) return;
-  const done = () => showToast(`${UI[lang].copied} ${email}`);
-  try { navigator.clipboard.writeText(email).then(done, done); } catch (err) { done(); }
+  const ok = () => showToast(`${UI[lang].copied} ${email}`), failed = () => showToast(email);   // no false "copied"
+  try { navigator.clipboard.writeText(email).then(ok, failed); } catch (err) { failed(); }
 });
 
 /* ---------- Start ---------- */
@@ -38,4 +38,9 @@ window.addEventListener("message", e => {
 });
 
 /* No copying, cutting, dragging or right-click saving of the page content */
-["copy", "cut", "dragstart", "contextmenu", "selectstart"].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+// (except in the email toast, so the address can always be copied by hand)
+["copy", "cut", "dragstart", "contextmenu", "selectstart"].forEach(t => document.addEventListener(t, e => {
+  const n = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
+  if (n && n.closest && n.closest(".toast")) return;
+  e.preventDefault();
+}));

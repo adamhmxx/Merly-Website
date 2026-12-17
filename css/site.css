@@ -145,6 +145,8 @@
     background: #fefefe;
   }
   .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* a long link or word breaks instead of pushing the text out of its card (and the page sideways on a phone) */
+  .intro, .card-body { overflow-wrap: anywhere; }
   .intro { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: 440px; margin-inline: auto; }
   .hello, .sub { color: var(--ink-80); }
   .headline {
@@ -188,6 +190,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     user-select: all;
+    -webkit-user-select: all;
     opacity: 0;
     transform: translate(-50%, 12px) scale(.9);
     transition: opacity .2s, transform .35s cubic-bezier(.34, 1.6, .5, 1);
@@ -212,7 +215,9 @@
   .card-head { display: flex; flex-direction: column; gap: 2px; }
   .card h3 { font-weight: 500; }
   .org, .desc { color: var(--ink-70); }
-  .year { color: var(--ink-60); white-space: nowrap; font-variant-numeric: tabular-nums; margin-left: 8px; }
+  .year, .year-m { color: var(--ink-60); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .year { margin-left: 8px; }
+  .year-m { display: none; }   /* the phone layout's copy of the year (see below) */
   /* Colourful icon pill at the top of each card, in the same palette as the skill chips */
   .badge {
     display: inline-grid;
@@ -266,7 +271,9 @@
     white-space: nowrap;
     user-select: none;
     -webkit-user-select: none;
+    max-width: calc(100% - 16px);
   }
+  .chip-t { white-space: normal; text-align: center; }
   @media (max-width: 1024px), (hover: none) { .chips { height: 400px; } }   /* phones and tablets: more room to throw */
   /* Open upwards (thrown chips fly over the page), clipped at the sides (a tilted corner must not widen the page),
      and a little room under the floor for a tilted corner, so the page height never jiggles while chips move */
@@ -392,8 +399,11 @@
   @media (max-width: 560px) {
     .headline { font-size: 32px; }
     .card { position: relative; gap: 12px; padding: 20px; }
-    .year { position: absolute; top: 20px; right: 20px; margin: 0; }
-    .card h3 { padding-right: 72px; }
+    /* the year sits at the top right and the title and place flow around it, however long the year is */
+    .year { display: none; }
+    .card-head { display: block; }
+    .year-m { display: block; float: right; margin: 0 0 2px 12px; max-width: 55%; white-space: normal; text-align: right; }
+    .card-head .org { display: block; margin-top: 2px; }
     .cv h2 { padding-inline: 20px; }
   }
   @media (prefers-reduced-motion: reduce) {
